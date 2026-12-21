@@ -40,7 +40,16 @@ android {
         versionNameSuffix = "-" + gitCommitDate
 
         ndk {
-            abiFilters "armeabi-v7a"
+            abiFilters "armeabi-v7a", "arm64-v8a"
+        }
+
+        externalNativeBuild {
+            cmake {
+                // Devices with 16 KB pages (Android 15+) cannot map a library
+                // whose LOAD segments are only 4 KB aligned, which is what the
+                // r27 linker still produces by default.
+                arguments "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
+            }
         }
 
         buildConfigField("String", "GIT_BRANCH", "\"${gitBranch}\"")
@@ -64,13 +73,17 @@ android {
             applicationIdSuffix = ".debug"
         }
 
+        // The diagnostic build: same game, but it traces every call the guest
+        // makes into the host and keeps the hang watchdog running. Installs
+        // next to the normal one thanks to the id suffix, so a crash can be
+        // reproduced without uninstalling anything.
         relWithDebInfo {
             applicationIdSuffix = ".debug"
             signingConfig = signingConfigs.debug
             debuggable = true
             externalNativeBuild {
                 cmake {
-                    arguments "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+                    arguments "-DCMAKE_BUILD_TYPE=RelWithDebInfo", "-DPVZTV_DIAGNOSTICS=ON"
                 }
             }
         }
@@ -153,3 +166,32 @@ dependencies {
     implementation fileTree("dir": "libs", "include": ["*.jar"])
     implementation 'androidx.annotation:annotation:1.9.1'
 }
+
+// The game's assets are not in this repository. If you have a packaged build of
+// the game, point `pvztvBaseApk` at it (in gradle.properties or with
+// -PpvztvBaseApk=<path>) and its assets are unpacked into src/main/assets once.
+tasks.register("ensureAssets") {
+    doLast {
+        def assetsDir = file("src/main/assets")
+        if (assetsDir.exists() && assetsDir.list().length > 0) return
+
+        def apkPath = project.findProperty("pvztvBaseApk")
+        if (apkPath == null) {
+            logger.lifecycle("No assets in ${assetsDir}; set -PpvztvBaseApk=<apk> to unpack them from a packaged build.")
+            return
+        }
+        def baseApk = file(apkPath)
+        if (!baseApk.exists()) {
+            logger.warn("pvztvBaseApk not found: ${baseApk.absolutePath}")
+            return
+        }
+        logger.lifecycle("Extracting assets from ${baseApk.name}...")
+        copy {
+            from zipTree(baseApk)
+            into "src/main"
+            include "assets/**"
+        }
+    }
+}
+
+preBuild.dependsOn "ensureAssets"

@@ -95,7 +95,7 @@ final class LogDiagnostics {
                 + " error_loggable=" + Log.isLoggable(TAG, Log.ERROR));
         for (String buffer : new String[]{"main", "crash"}) {
             String[] command = {"logcat", "-d", "-b", buffer, "-v", "threadtime", "-s",
-                    "pvztv:V", "DEBUG:V", "libc:V", "crash_dump32:V", "crash_dump64:V"};
+                    "pvztv:V", "RunnerGuest:V", "RunnerCore:V", "RunnerEGL:V", "RunnerVFS:V", "GuestLibsExtractor:V", "DEBUG:V", "libc:V", "crash_dump32:V", "crash_dump64:V"};
             appendCommand(out, buffer, command, probe, 10000);
         }
         out.flush();
