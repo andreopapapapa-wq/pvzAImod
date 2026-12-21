@@ -752,7 +752,9 @@ public class EnhanceActivity extends MainActivity {
         isFileObserverLaunched = sharedPreferences.getBoolean("autoBackUp", true);
         if (isFileObserverLaunched) {
             checkAndDeleteOldBackups();
-            File userdata = new File(getUserDataFile(), "userdata");
+            // La misma carpeta que usa el juego: vigilar userdata/ en un
+            // dispositivo de 64 bits no respaldaba nada.
+            File userdata = GuestLibsExtractor.getSaveDir(getUserDataFile());
             fileObserver = new FileObserver(userdata.getAbsolutePath(), FileObserver.CLOSE_WRITE) {
                 @Override
                 public void onEvent(int i, String s) {
@@ -1244,9 +1246,19 @@ public class EnhanceActivity extends MainActivity {
         }
     }
 
+    /**
+     * Bajo el runner de 64 bits el juego ve su carpeta de datos como "." y
+     * manda rutas como "./replays". Funcionaban solo porque el runner hace
+     * chdir a esa carpeta; aqui se resuelven contra ella explicitamente.
+     */
+    private String resolveGamePath(String path) {
+        if (path == null || path.isEmpty() || new File(path).isAbsolute()) return path;
+        return new File(getUserDataFile(), path).getAbsolutePath();
+    }
+
     public void showReplayImportPicker(String targetDirPath) {
         runOnUiThread(() -> {
-            mReplayImportTargetDir = targetDirPath;
+            mReplayImportTargetDir = resolveGamePath(targetDirPath);
             Toast.makeText(this, getString(R.string.replay_import_select_rpl), Toast.LENGTH_SHORT).show();
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -1257,7 +1269,7 @@ public class EnhanceActivity extends MainActivity {
 
     public void showReplayExportPicker(String sourceFilePath, String suggestedFileName) {
         runOnUiThread(() -> {
-            mReplayExportSourcePath = sourceFilePath;
+            mReplayExportSourcePath = resolveGamePath(sourceFilePath);
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("application/octet-stream");
