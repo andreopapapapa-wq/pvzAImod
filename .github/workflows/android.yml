@@ -27,14 +27,26 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check asset configuration
+        id: assets
+        env:
+          ASSETS_REPO: ${{ secrets.ASSETS_REPO }}
+          ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+        run: |
+          if [[ -n "$ASSETS_REPO" && -n "$ASSETS_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "::error::Configure ASSETS_REPO and ASSETS_TOKEN before building a downloadable APK."
+            exit 1
+          fi
+
       - name: Checkout assets
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        if: steps.assets.outputs.configured == 'true'
         uses: actions/checkout@v7
         with:
           repository: ${{ secrets.ASSETS_REPO }}
           path: app/src/main/assets
           token: ${{ secrets.ASSETS_TOKEN }}
-        continue-on-error: true
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -73,7 +85,7 @@ jobs:
           echo "path=app/build/outputs/apk/$version/$build_type/*.apk" >> "$GITHUB_OUTPUT"
 
       - name: Check APK for fork downloads
-        if: github.repository_owner != 'ZombieYetis'
+        if: steps.assets.outputs.configured == 'true'
         env:
           APK_PATH: ${{ steps.build.outputs.path }}
         run: |
@@ -143,6 +155,7 @@ jobs:
           fi
 
       - name: Upload artifact
+        if: steps.assets.outputs.configured == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: PvZ-TV-${{ matrix.version }}-${{ matrix.build_type }}
