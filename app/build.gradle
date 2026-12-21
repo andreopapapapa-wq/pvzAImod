@@ -195,4 +195,3 @@ tasks.register("ensureAssets") {
 }
 
 preBuild.dependsOn "ensureAssets"
-
