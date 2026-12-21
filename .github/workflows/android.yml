@@ -1,6 +1,8 @@
 name: Android CI
 
 on:
+  workflow_dispatch:
+
   push:
     paths-ignore:
       - '**.md'
@@ -25,13 +27,26 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check asset configuration
+        id: assets
+        env:
+          ASSETS_REPO: ${{ secrets.ASSETS_REPO }}
+          ASSETS_TOKEN: ${{ secrets.ASSETS_TOKEN }}
+        run: |
+          if [[ -n "$ASSETS_REPO" && -n "$ASSETS_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            echo "::error::Configure ASSETS_REPO and ASSETS_TOKEN before building a downloadable APK."
+            exit 1
+          fi
+
       - name: Checkout assets
+        if: steps.assets.outputs.configured == 'true'
         uses: actions/checkout@v7
         with:
           repository: ${{ secrets.ASSETS_REPO }}
           path: app/src/main/assets
           token: ${{ secrets.ASSETS_TOKEN }}
-        continue-on-error: true
 
       - name: Set up JDK
         uses: actions/setup-java@v6
@@ -69,7 +84,78 @@ jobs:
           ./gradlew assemble${version^}${build_type^}
           echo "path=app/build/outputs/apk/$version/$build_type/*.apk" >> "$GITHUB_OUTPUT"
 
+      - name: Check APK for fork downloads
+        if: steps.assets.outputs.configured == 'true'
+        env:
+          APK_PATH: ${{ steps.build.outputs.path }}
+        run: |
+          apk=$(compgen -G "$APK_PATH")
+          unzip -Z1 "$apk" > apk-entries.txt
+          grep -Fxq 'lib/armeabi-v7a/libGameMain.so' apk-entries.txt
+          grep -Fxq 'lib/armeabi-v7a/libHomura.so' apk-entries.txt
+          if ! grep -Eq '^assets/.*[^/]        uses: actions/upload-artifact@v7
+        with:
+          name: PvZ-TV-${{ matrix.version }}-${{ matrix.build_type }}
+          path: ${{ steps.build.outputs.path }}
+          if-no-files-found: error
+
+  release:
+    needs: [ build ]
+    if: github.ref == 'refs/heads/main' && github.repository_owner == 'ZombieYetis'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    concurrency:
+      group: release
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Get commit information
+        id: commit_info
+        run: |
+          echo "commits_date=$(git log --date=format:%y%m%d --pretty=format:'%cd' -1)" >> "$GITHUB_OUTPUT"
+          echo "commits_count=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "commit_msg=$(git log --pretty=format:'%s' -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Download artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: PvZ-TV-v115-release
+          path: artifact
+
+      - name: Publish pre-release
+        uses: marvinpinto/action-automatic-releases@latest
+        with:
+          repo_token: ${{ secrets.GITHUB_TOKEN }}
+          prerelease: true
+          automatic_release_tag: nightly
+          title: Nightly Build
+          files: artifact/*.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v3
+        with:
+          repository: ${{ github.repository_owner }}/PvZ-TV-builds
+          token: ${{ secrets.BUILDS_TOKEN }}
+          prerelease: false
+          make_latest: true
+          tag_name: ${{ steps.commit_info.outputs.commits_date }}-${{ steps.commit_info.outputs.commits_count }}
+          body: ${{ steps.commit_info.outputs.commit_msg }} (${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }})
+          files: artifact/*.apk
+ apk-entries.txt; then
+            echo "::error::Game assets are missing. Configure ASSETS_REPO and ASSETS_TOKEN."
+            exit 1
+          fi
+
       - name: Upload artifact
+        if: steps.assets.outputs.configured == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: PvZ-TV-${{ matrix.version }}-${{ matrix.build_type }}
